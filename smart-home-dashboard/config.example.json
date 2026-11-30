@@ -1,0 +1,32 @@
+{
+  "host": "127.0.0.1",
+  "port": 8080,
+  "cloud_poll_seconds": 30,
+  "cloud": {
+    "region": "eu",
+    "api_key": "VAŠ_ACCESS_ID",
+    "api_secret": "VAŠ_ACCESS_SECRET"
+  },
+  "lights": [
+    {
+      "id": "dnevni",
+      "name": "Dnevni boravak",
+      "device_id": "bf1234567890abcdef",
+      "ip": "192.168.1.50",
+      "local_key": "abcdef1234567890",
+      "version": "3.3"
+    },
+    {
+      "id": "hodnik",
+      "name": "Hodnik (preko clouda)",
+      "device_id": "bf0987654321fedcba"
+    }
+  ],
+  "sensors": [
+    { "id": "kupaonica", "name": "Kupaonica", "device_id": "bf1111111111111111" },
+    { "id": "kuhinja", "name": "Kuhinja", "device_id": "bf2222222222222222" }
+  ],
+  "cameras": [
+    { "id": "ulaz", "name": "Ulaz", "device_id": "bf3333333333333333" }
+  ]
+}

@@ -64,11 +64,23 @@
   input[type=range] { width: 100%; accent-color: var(--accent); }
   .range-row { display: flex; justify-content: space-between; color: var(--muted); font-size: .85rem; }
   .light.off input[type=range] { opacity: .4; }
+  .nodim input[type=range], .nodim .range-row span:first-child { display: none; }
+
+  #mode { font-size: .75rem; padding: 3px 8px; border-radius: 20px; margin-left: 10px; vertical-align: middle;
+          border: 1px solid var(--line); color: var(--muted); font-weight: 600; }
+  #mode.live { color: var(--ok); border-color: var(--ok); }
+  .feed video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .feed .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+               text-align: center; padding: 16px; color: var(--muted); font-size: .85rem; background: rgba(0,0,0,.6); }
+  .feed .msg a { color: var(--accent); }
+  .unavailable { opacity: .55; }
+  .unavailable .status { color: var(--muted) !important; }
+  .err { color: var(--bad); font-size: .8rem; margin-top: 8px; min-height: 1em; }
 </style>
 </head>
 <body>
 <header>
-  <h1>🏠 Pametni dom</h1>
+  <h1>🏠 Pametni dom <span id="mode">Simulacija</span></h1>
   <div id="clock"></div>
 </header>
 
@@ -94,205 +106,6 @@
   </section>
 </main>
 
-<script>
-// ---- Konfiguracija (ovdje kasnije spajate prave uređaje) ----
-const CAMERAS = [
-  { id: "ulaz", name: "Ulaz" },
-  { id: "dvoriste", name: "Dvorište" },
-];
-const SENSORS = [
-  { id: "kupaonica", name: "Kupaonica" },
-  { id: "kuhinja", name: "Kuhinja" },
-];
-const LIGHTS = [
-  { id: "dnevni", name: "Dnevni boravak" },
-  { id: "spavaca", name: "Spavaća soba" },
-  { id: "hodnik", name: "Hodnik" },
-];
-
-// ---- Spremanje stanja u preglednik ----
-const STORE_KEY = "smart-home-state";
-function loadState() {
-  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; }
-}
-function saveState() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
-}
-const state = Object.assign({ lights: {} }, loadState());
-
-const pad = n => String(n).padStart(2, "0");
-const fmtTime = d => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-const fmtDate = d => `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}.`;
-
-// ---- Sat ----
-const clock = document.getElementById("clock");
-function tickClock() { const d = new Date(); clock.textContent = `${fmtDate(d)} ${fmtTime(d)}`; }
-tickClock(); setInterval(tickClock, 1000);
-
-// ---- Kamere (simulirani prikaz na canvasu) ----
-const camEls = [];
-const camWrap = document.getElementById("cameras");
-CAMERAS.forEach((cam, i) => {
-  const card = document.createElement("div");
-  card.className = "card";
-  card.innerHTML = `
-    <h3>📷 ${cam.name}</h3>
-    <div class="feed">
-      <canvas width="320" height="180"></canvas>
-      <div class="overlay"><span class="ts"></span><span class="recdot">● REC</span></div>
-    </div>
-    <div class="cam-actions">
-      <button class="btn-rec">Snimaj</button>
-      <span class="rec-info">Ne snima</span>
-    </div>`;
-  camWrap.appendChild(card);
-  const canvas = card.querySelector("canvas");
-  const c = { card, ctx: canvas.getContext("2d"), w: canvas.width, h: canvas.height,
-              ts: card.querySelector(".ts"), info: card.querySelector(".rec-info"),
-              seed: i * 97, recStart: null, x: 40 + i * 80, dir: 1 };
-  card.querySelector(".btn-rec").addEventListener("click", () => {
-    if (c.recStart) {
-      const secs = Math.round((Date.now() - c.recStart) / 1000);
-      c.recStart = null;
-      card.classList.remove("recording");
-      card.querySelector(".btn-rec").textContent = "Snimaj";
-      c.info.textContent = `Snimka spremljena (${secs} s)`;
-    } else {
-      c.recStart = Date.now();
-      card.classList.add("recording");
-      card.querySelector(".btn-rec").textContent = "Zaustavi";
-    }
-  });
-  camEls.push(c);
-});
-
-function drawCam(c, t) {
-  const { ctx, w, h } = c;
-  // pozadina "scene"
-  const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, c.seed ? "#2b3a2f" : "#2c3340");
-  g.addColorStop(1, c.seed ? "#151c16" : "#14171d");
-  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-  // statični objekti
-  ctx.fillStyle = "#3a4252";
-  if (c.seed) { ctx.fillRect(20, 90, 60, 70); ctx.fillRect(230, 70, 70, 90); }
-  else { ctx.fillRect(130, 40, 60, 120); ctx.fillStyle = "#555e70"; ctx.fillRect(178, 95, 6, 6); }
-  // "osoba" koja se kreće
-  c.x += c.dir * 0.6;
-  if (c.x > w - 20 || c.x < 20) c.dir *= -1;
-  ctx.fillStyle = "#9aa3b5";
-  ctx.beginPath(); ctx.arc(c.x, 112, 7, 0, Math.PI * 2); ctx.fill();
-  ctx.fillRect(c.x - 6, 120, 12, 26);
-  // šum
-  const img = ctx.getImageData(0, 0, w, h), d = img.data;
-  for (let p = 0; p < d.length; p += 4) {
-    const n = (Math.random() - 0.5) * 28;
-    d[p] += n; d[p + 1] += n; d[p + 2] += n;
-  }
-  ctx.putImageData(img, 0, 0);
-  // vrijeme i snimanje
-  const now = new Date();
-  c.ts.textContent = `${fmtDate(now)} ${fmtTime(now)}`;
-  if (c.recStart) {
-    const s = Math.floor((Date.now() - c.recStart) / 1000);
-    c.info.textContent = `Snima ${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
-  }
-}
-let last = 0;
-function loop(t) {
-  if (t - last > 66) { camEls.forEach(c => drawCam(c, t)); last = t; } // ~15 fps
-  requestAnimationFrame(loop);
-}
-requestAnimationFrame(loop);
-
-// ---- Senzori vode ----
-const alarm = document.getElementById("alarm");
-const alarmText = document.getElementById("alarm-text");
-const sensorEls = {};
-let beepTimer = null, audioCtx = null;
-
-function beep() {
-  try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const o = audioCtx.createOscillator(), gn = audioCtx.createGain();
-    o.frequency.value = 880; gn.gain.value = 0.08;
-    o.connect(gn); gn.connect(audioCtx.destination);
-    o.start(); o.stop(audioCtx.currentTime + 0.2);
-  } catch {}
-}
-
-function renderAlarm() {
-  const leaking = SENSORS.filter(s => sensorEls[s.id].leak).map(s => s.name);
-  if (leaking.length) {
-    alarmText.textContent = `⚠️ Otkriveno curenje vode: ${leaking.join(", ")}!`;
-    alarm.classList.add("on");
-    if (!beepTimer) { beep(); beepTimer = setInterval(beep, 1500); }
-  } else {
-    alarm.classList.remove("on");
-    clearInterval(beepTimer); beepTimer = null;
-  }
-}
-
-function setLeak(id, leak) {
-  const s = sensorEls[id];
-  s.leak = leak;
-  s.card.classList.toggle("leak", leak);
-  s.card.classList.toggle("dry", !leak);
-  s.status.textContent = leak ? "CURENJE!" : "Suho";
-  s.btn.textContent = leak ? "Resetiraj" : "Simuliraj curenje";
-  if (leak) s.since.textContent = `Alarm od ${fmtTime(new Date())}`;
-  renderAlarm();
-}
-
-const sensorWrap = document.getElementById("sensors");
-SENSORS.forEach(sen => {
-  const card = document.createElement("div");
-  card.className = "card dry";
-  const battery = 70 + Math.floor(Math.random() * 30);
-  card.innerHTML = `
-    <h3>💧 ${sen.name}</h3>
-    <div class="status">Suho</div>
-    <div class="meta">Baterija ${battery}% · <span class="since">Zadnja provjera ${fmtTime(new Date())}</span></div>
-    <button>Simuliraj curenje</button>`;
-  sensorWrap.appendChild(card);
-  const s = { card, leak: false, status: card.querySelector(".status"),
-              btn: card.querySelector("button"), since: card.querySelector(".since") };
-  sensorEls[sen.id] = s;
-  s.btn.addEventListener("click", () => setLeak(sen.id, !s.leak));
-});
-document.getElementById("alarm-ack").addEventListener("click", () => {
-  SENSORS.forEach(s => setLeak(s.id, false));
-});
-
-// ---- Svjetla ----
-const lightWrap = document.getElementById("lights");
-LIGHTS.forEach(l => {
-  const st = state.lights[l.id] || (state.lights[l.id] = { on: false, level: 70 });
-  const card = document.createElement("div");
-  card.className = "card light";
-  card.innerHTML = `
-    <h3>💡 ${l.name}
-      <label class="switch"><input type="checkbox" aria-label="${l.name} uključeno"><span class="slider"></span></label>
-    </h3>
-    <div class="bulb"></div>
-    <input type="range" min="1" max="100" aria-label="Jačina svjetla ${l.name}">
-    <div class="range-row"><span>Jačina</span><span class="pct"></span></div>`;
-  lightWrap.appendChild(card);
-  const chk = card.querySelector("input[type=checkbox]");
-  const rng = card.querySelector("input[type=range]");
-  const pct = card.querySelector(".pct");
-  const bulb = card.querySelector(".bulb");
-  function render() {
-    chk.checked = st.on; rng.value = st.level; rng.disabled = !st.on;
-    pct.textContent = st.on ? `${st.level}%` : "Isključeno";
-    card.classList.toggle("off", !st.on);
-    bulb.style.background = st.on ? `rgba(245,185,66,${0.15 + st.level / 120})` : "";
-    bulb.style.boxShadow = st.on ? `0 0 ${st.level / 4}px rgba(245,185,66,.7)` : "none";
-  }
-  chk.addEventListener("change", () => { st.on = chk.checked; render(); saveState(); });
-  rng.addEventListener("input", () => { st.level = +rng.value; render(); saveState(); });
-  render();
-});
-</script>
+<script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,7 @@
+# Tajni ključevi uređaja - nikad ne objavljivati
+config.json
+devices.json
+tinytuya.json
+snapshot.json
+tuya-raw.json
+__pycache__/
