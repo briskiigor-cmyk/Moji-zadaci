@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pametni dom</title>
+<style>
+  :root {
+    --bg: #0f1218; --panel: #171c25; --panel2: #1e2430; --line: #2a3140;
+    --text: #e6e9ef; --muted: #8b93a5; --accent: #f5b942;
+    --ok: #3ecf8e; --bad: #ff5b5b; --rec: #ff3b3b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; justify-content: space-between; align-items: center;
+           padding: 18px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; gap: 8px; }
+  header h1 { margin: 0; font-size: 1.3rem; }
+  #clock { color: var(--muted); font-variant-numeric: tabular-nums; }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 28px; }
+  h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .card h3 { margin: 0 0 10px; font-size: 1.05rem; display: flex; justify-content: space-between; align-items: center; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+           border-radius: 8px; padding: 8px 12px; cursor: pointer; font: inherit; }
+  button:hover { border-color: var(--muted); }
+
+  /* Kamere */
+  .feed { position: relative; aspect-ratio: 16/9; border-radius: 10px; overflow: hidden; background: #000; }
+  .feed canvas { width: 100%; height: 100%; display: block; }
+  .overlay { position: absolute; inset: 0; pointer-events: none; padding: 8px 10px;
+             display: flex; justify-content: space-between; align-items: flex-start;
+             font-size: .8rem; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
+  .recdot { display: none; color: var(--rec); font-weight: 700; }
+  .recording .recdot { display: inline; animation: blink 1s steps(2) infinite; }
+  .recording .btn-rec { background: var(--rec); border-color: var(--rec); }
+  .cam-actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; color: var(--muted); font-size: .85rem; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* Senzori */
+  .status { font-size: 1.4rem; font-weight: 700; margin: 6px 0 12px; }
+  .dry .status { color: var(--ok); }
+  .leak { border-color: var(--bad); animation: pulse 1s ease-in-out infinite; }
+  .leak .status { color: var(--bad); }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(255,91,91,.35); } }
+  .meta { color: var(--muted); font-size: .85rem; margin-bottom: 12px; }
+
+  #alarm { display: none; background: var(--bad); color: #fff; padding: 12px 16px; border-radius: 10px;
+           font-weight: 600; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #alarm.on { display: flex; }
+  #alarm button { background: #fff; color: #b00; border: 0; }
+
+  /* Svjetla */
+  .switch { position: relative; width: 50px; height: 28px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: var(--line); border-radius: 28px; cursor: pointer; transition: .2s; }
+  .slider::before { content: ""; position: absolute; width: 22px; height: 22px; left: 3px; top: 3px;
+                    background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider::before { transform: translateX(22px); }
+  .switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .bulb { width: 100%; height: 8px; border-radius: 8px; background: var(--line); margin: 10px 0 14px; transition: .2s; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .range-row { display: flex; justify-content: space-between; color: var(--muted); font-size: .85rem; }
+  .light.off input[type=range] { opacity: .4; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏠 Pametni dom</h1>
+  <div id="clock"></div>
+</header>
+
+<main>
+  <div id="alarm" role="alert">
+    <span id="alarm-text">⚠️ Otkriveno curenje vode!</span>
+    <button id="alarm-ack">Potvrdi i resetiraj</button>
+  </div>
+
+  <section>
+    <h2>Sigurnosne kamere</h2>
+    <div class="grid" id="cameras"></div>
+  </section>
+
+  <section>
+    <h2>Senzori vode</h2>
+    <div class="grid" id="sensors"></div>
+  </section>
+
+  <section>
+    <h2>Pametna svjetla</h2>
+    <div class="grid" id="lights"></div>
+  </section>
+</main>
+
+<script>
+// ---- Konfiguracija (ovdje kasnije spajate prave uređaje) ----
+const CAMERAS = [
+  { id: "ulaz", name: "Ulaz" },
+  { id: "dvoriste", name: "Dvorište" },
+];
+const SENSORS = [
+  { id: "kupaonica", name: "Kupaonica" },
+  { id: "kuhinja", name: "Kuhinja" },
+];
+const LIGHTS = [
+  { id: "dnevni", name: "Dnevni boravak" },
+  { id: "spavaca", name: "Spavaća soba" },
+  { id: "hodnik", name: "Hodnik" },
+];
+
+// ---- Spremanje stanja u preglednik ----
+const STORE_KEY = "smart-home-state";
+function loadState() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; }
+}
+function saveState() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
+}
+const state = Object.assign({ lights: {} }, loadState());
+
+const pad = n => String(n).padStart(2, "0");
+const fmtTime = d => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+const fmtDate = d => `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}.`;
+
+// ---- Sat ----
+const clock = document.getElementById("clock");
+function tickClock() { const d = new Date(); clock.textContent = `${fmtDate(d)} ${fmtTime(d)}`; }
+tickClock(); setInterval(tickClock, 1000);
+
+// ---- Kamere (simulirani prikaz na canvasu) ----
+const camEls = [];
+const camWrap = document.getElementById("cameras");
+CAMERAS.forEach((cam, i) => {
+  const card = document.createElement("div");
+  card.className = "card";
+  card.innerHTML = `
+    <h3>📷 ${cam.name}</h3>
+    <div class="feed">
+      <canvas width="320" height="180"></canvas>
+      <div class="overlay"><span class="ts"></span><span class="recdot">● REC</span></div>
+    </div>
+    <div class="cam-actions">
+      <button class="btn-rec">Snimaj</button>
+      <span class="rec-info">Ne snima</span>
+    </div>`;
+  camWrap.appendChild(card);
+  const canvas = card.querySelector("canvas");
+  const c = { card, ctx: canvas.getContext("2d"), w: canvas.width, h: canvas.height,
+              ts: card.querySelector(".ts"), info: card.querySelector(".rec-info"),
+              seed: i * 97, recStart: null, x: 40 + i * 80, dir: 1 };
+  card.querySelector(".btn-rec").addEventListener("click", () => {
+    if (c.recStart) {
+      const secs = Math.round((Date.now() - c.recStart) / 1000);
+      c.recStart = null;
+      card.classList.remove("recording");
+      card.querySelector(".btn-rec").textContent = "Snimaj";
+      c.info.textContent = `Snimka spremljena (${secs} s)`;
+    } else {
+      c.recStart = Date.now();
+      card.classList.add("recording");
+      card.querySelector(".btn-rec").textContent = "Zaustavi";
+    }
+  });
+  camEls.push(c);
+});
+
+function drawCam(c, t) {
+  const { ctx, w, h } = c;
+  // pozadina "scene"
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, c.seed ? "#2b3a2f" : "#2c3340");
+  g.addColorStop(1, c.seed ? "#151c16" : "#14171d");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  // statični objekti
+  ctx.fillStyle = "#3a4252";
+  if (c.seed) { ctx.fillRect(20, 90, 60, 70); ctx.fillRect(230, 70, 70, 90); }
+  else { ctx.fillRect(130, 40, 60, 120); ctx.fillStyle = "#555e70"; ctx.fillRect(178, 95, 6, 6); }
+  // "osoba" koja se kreće
+  c.x += c.dir * 0.6;
+  if (c.x > w - 20 || c.x < 20) c.dir *= -1;
+  ctx.fillStyle = "#9aa3b5";
+  ctx.beginPath(); ctx.arc(c.x, 112, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(c.x - 6, 120, 12, 26);
+  // šum
+  const img = ctx.getImageData(0, 0, w, h), d = img.data;
+  for (let p = 0; p < d.length; p += 4) {
+    const n = (Math.random() - 0.5) * 28;
+    d[p] += n; d[p + 1] += n; d[p + 2] += n;
+  }
+  ctx.putImageData(img, 0, 0);
+  // vrijeme i snimanje
+  const now = new Date();
+  c.ts.textContent = `${fmtDate(now)} ${fmtTime(now)}`;
+  if (c.recStart) {
+    const s = Math.floor((Date.now() - c.recStart) / 1000);
+    c.info.textContent = `Snima ${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+  }
+}
+let last = 0;
+function loop(t) {
+  if (t - last > 66) { camEls.forEach(c => drawCam(c, t)); last = t; } // ~15 fps
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// ---- Senzori vode ----
+const alarm = document.getElementById("alarm");
+const alarmText = document.getElementById("alarm-text");
+const sensorEls = {};
+let beepTimer = null, audioCtx = null;
+
+function beep() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), gn = audioCtx.createGain();
+    o.frequency.value = 880; gn.gain.value = 0.08;
+    o.connect(gn); gn.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + 0.2);
+  } catch {}
+}
+
+function renderAlarm() {
+  const leaking = SENSORS.filter(s => sensorEls[s.id].leak).map(s => s.name);
+  if (leaking.length) {
+    alarmText.textContent = `⚠️ Otkriveno curenje vode: ${leaking.join(", ")}!`;
+    alarm.classList.add("on");
+    if (!beepTimer) { beep(); beepTimer = setInterval(beep, 1500); }
+  } else {
+    alarm.classList.remove("on");
+    clearInterval(beepTimer); beepTimer = null;
+  }
+}
+
+function setLeak(id, leak) {
+  const s = sensorEls[id];
+  s.leak = leak;
+  s.card.classList.toggle("leak", leak);
+  s.card.classList.toggle("dry", !leak);
+  s.status.textContent = leak ? "CURENJE!" : "Suho";
+  s.btn.textContent = leak ? "Resetiraj" : "Simuliraj curenje";
+  if (leak) s.since.textContent = `Alarm od ${fmtTime(new Date())}`;
+  renderAlarm();
+}
+
+const sensorWrap = document.getElementById("sensors");
+SENSORS.forEach(sen => {
+  const card = document.createElement("div");
+  card.className = "card dry";
+  const battery = 70 + Math.floor(Math.random() * 30);
+  card.innerHTML = `
+    <h3>💧 ${sen.name}</h3>
+    <div class="status">Suho</div>
+    <div class="meta">Baterija ${battery}% · <span class="since">Zadnja provjera ${fmtTime(new Date())}</span></div>
+    <button>Simuliraj curenje</button>`;
+  sensorWrap.appendChild(card);
+  const s = { card, leak: false, status: card.querySelector(".status"),
+              btn: card.querySelector("button"), since: card.querySelector(".since") };
+  sensorEls[sen.id] = s;
+  s.btn.addEventListener("click", () => setLeak(sen.id, !s.leak));
+});
+document.getElementById("alarm-ack").addEventListener("click", () => {
+  SENSORS.forEach(s => setLeak(s.id, false));
+});
+
+// ---- Svjetla ----
+const lightWrap = document.getElementById("lights");
+LIGHTS.forEach(l => {
+  const st = state.lights[l.id] || (state.lights[l.id] = { on: false, level: 70 });
+  const card = document.createElement("div");
+  card.className = "card light";
+  card.innerHTML = `
+    <h3>💡 ${l.name}
+      <label class="switch"><input type="checkbox" aria-label="${l.name} uključeno"><span class="slider"></span></label>
+    </h3>
+    <div class="bulb"></div>
+    <input type="range" min="1" max="100" aria-label="Jačina svjetla ${l.name}">
+    <div class="range-row"><span>Jačina</span><span class="pct"></span></div>`;
+  lightWrap.appendChild(card);
+  const chk = card.querySelector("input[type=checkbox]");
+  const rng = card.querySelector("input[type=range]");
+  const pct = card.querySelector(".pct");
+  const bulb = card.querySelector(".bulb");
+  function render() {
+    chk.checked = st.on; rng.value = st.level; rng.disabled = !st.on;
+    pct.textContent = st.on ? `${st.level}%` : "Isključeno";
+    card.classList.toggle("off", !st.on);
+    bulb.style.background = st.on ? `rgba(245,185,66,${0.15 + st.level / 120})` : "";
+    bulb.style.boxShadow = st.on ? `0 0 ${st.level / 4}px rgba(245,185,66,.7)` : "none";
+  }
+  chk.addEventListener("change", () => { st.on = chk.checked; render(); saveState(); });
+  rng.addEventListener("input", () => { st.level = +rng.value; render(); saveState(); });
+  render();
+});
+</script>
+</body>
+</html>
